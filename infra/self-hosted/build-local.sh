@@ -14,6 +14,7 @@ cd "${REPO_ROOT}"
 PUSH=false
 OWNER="${GITHUB_REPOSITORY_OWNER:-ace4rr}"
 RECHECK_BACKEND="${RECHECK_BACKEND:-false}"
+BOOTSTRAP_SLOTS="${BOOTSTRAP_SLOTS:-0}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -52,7 +53,7 @@ PYTHONPATH="${REPO_ROOT}/cli" python3 -m rattle_ci doctor \
   --skip-toolchain --min-ram-gib 11.5 --min-disk-gb 80
 
 echo "==> [2/4] Building ${FULL_TAG} (auto memory/concurrency tuning from host MemTotal)"
-DOCKER_BUILDKIT=1 docker build \
+DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain docker build \
   --platform linux/amd64 \
   -f "${REPO_ROOT}/docker/toolchain.Dockerfile" \
   --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
@@ -66,6 +67,7 @@ DOCKER_BUILDKIT=1 docker build \
   --build-arg "BAZELISK_VERSION=${BAZELISK_VERSION}" \
   --build-arg "BAZELISK_SHA256=${BAZELISK_SHA256}" \
   --build-arg "RECHECK_BACKEND=${RECHECK_BACKEND}" \
+  --build-arg "BOOTSTRAP_SLOTS=${BOOTSTRAP_SLOTS}" \
   -t "${FULL_TAG}" \
   -t "${IMAGE_REPO}:latest" \
   "${REPO_ROOT}"

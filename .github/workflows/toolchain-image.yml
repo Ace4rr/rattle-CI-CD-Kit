@@ -183,31 +183,29 @@ jobs:
           set -euo pipefail
           PYTHONPATH=cli python3 -m rattle_ci doctor --skip-toolchain --min-ram-gib 11.5 --min-disk-gb 80
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build rattle-toolchain image (local load for smoke checks)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/toolchain.Dockerfile
-          platforms: linux/amd64
-          load: true
-          push: false
-          tags: ${{ steps.meta.outputs.local_tag }}
-          build-args: |
-            BASE_IMAGE=${{ steps.meta.outputs.base_image }}
-            KIT_VERSION=${{ steps.meta.outputs.kit_version }}
-            RATTLE_REPO=${{ steps.meta.outputs.rattle_repo }}
-            RATTLE_SHA=${{ steps.meta.outputs.rattle_sha }}
-            RUST_TOOLCHAIN=${{ steps.meta.outputs.rust_toolchain }}
-            RUSTUP_VERSION=${{ steps.meta.outputs.rustup_version }}
-            RUSTUP_SHA256=${{ steps.meta.outputs.rustup_sha256 }}
-            BAZEL_VERSION=${{ steps.meta.outputs.bazel_version }}
-            BAZELISK_VERSION=${{ steps.meta.outputs.bazelisk_version }}
-            BAZELISK_SHA256=${{ steps.meta.outputs.bazelisk_sha256 }}
-            RECHECK_BACKEND=${{ inputs.recheck_backend == true && 'true' || 'false' }}
-            BOOTSTRAP_SLOTS=${{ inputs.bootstrap_slots || '0' }}
+      - name: Build rattle-toolchain image (using persistent host BuildKit cache)
+        env:
+          DOCKER_BUILDKIT: "1"
+          BUILDKIT_PROGRESS: plain
+        run: |
+          set -euo pipefail
+          docker build \
+            --platform linux/amd64 \
+            -f docker/toolchain.Dockerfile \
+            --build-arg "BASE_IMAGE=${{ steps.meta.outputs.base_image }}" \
+            --build-arg "KIT_VERSION=${{ steps.meta.outputs.kit_version }}" \
+            --build-arg "RATTLE_REPO=${{ steps.meta.outputs.rattle_repo }}" \
+            --build-arg "RATTLE_SHA=${{ steps.meta.outputs.rattle_sha }}" \
+            --build-arg "RUST_TOOLCHAIN=${{ steps.meta.outputs.rust_toolchain }}" \
+            --build-arg "RUSTUP_VERSION=${{ steps.meta.outputs.rustup_version }}" \
+            --build-arg "RUSTUP_SHA256=${{ steps.meta.outputs.rustup_sha256 }}" \
+            --build-arg "BAZEL_VERSION=${{ steps.meta.outputs.bazel_version }}" \
+            --build-arg "BAZELISK_VERSION=${{ steps.meta.outputs.bazelisk_version }}" \
+            --build-arg "BAZELISK_SHA256=${{ steps.meta.outputs.bazelisk_sha256 }}" \
+            --build-arg "RECHECK_BACKEND=${{ inputs.recheck_backend == true && 'true' || 'false' }}" \
+            --build-arg "BOOTSTRAP_SLOTS=${{ inputs.bootstrap_slots || '0' }}" \
+            -t "${{ steps.meta.outputs.local_tag }}" \
+            .
 
       - name: Run offline smoke tests and verify reproducibility
         id: smoke
