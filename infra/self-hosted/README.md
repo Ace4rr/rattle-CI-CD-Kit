@@ -7,8 +7,8 @@
 На диске `C:` свободно ~5 GB, а на `D:` — >400 GB, поэтому виртуальные диски Docker Desktop и своп WSL2 нужно разместить на `D:`.
 
 1. **Перенесите хранилище Docker Desktop на `D:\Docker`:**
-   - Откройте **Docker Desktop → Settings → Resources → Advanced → Disk image location**.
-   - Укажите `D:\Docker` и нажмите **Apply & Restart**.
+   - Откройте **Docker Desktop → Settings → Resources → Advanced → Disk image location**, укажите `D:\Docker\wsl` и нажмите **Apply & Restart**.
+   - Если настраиваете вручную через `%APPDATA%\Docker\settings-store.json` (при остановленном Docker Desktop), важно указать **`"CustomWslDistroDir": "D:\\Docker\\wsl"`** (а не только `"DataFolder"`), перенести `disk\docker_data.vhdx` в `D:\Docker\wsl\disk\docker_data.vhdx` и затем запустить Docker Desktop.
 2. **Увеличьте лимит памяти WSL2 и вынесите своп на `D:`:**
    - Скопируйте [wslconfig.example](wslconfig.example) в `%UserProfile%\.wslconfig` (`memory=13GB`, `swap=24GB`, `swapFile=D:\\wsl-swap.vhdx`).
    - Выполните в PowerShell: `wsl --shutdown`, затем заново запустите Docker Desktop.

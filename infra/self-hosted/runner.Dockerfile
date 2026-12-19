@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
       docker.io \
-      docker-buildx-plugin \
+      docker-buildx \
       git \
       jq \
       python3 \
@@ -23,7 +23,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       unzip \
       xz-utils \
       zstd \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && docker buildx version
 
 RUN useradd -m -s /bin/bash -G docker runner \
     && mkdir -p /opt/actions-runner \

@@ -79,7 +79,7 @@ trap cleanup EXIT
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl docker.io docker-buildx-plugin git jq python3 sudo tar
+apt-get install -y --no-install-recommends ca-certificates curl docker.io docker-buildx git jq python3 sudo tar
 
 systemctl enable --now docker
 
