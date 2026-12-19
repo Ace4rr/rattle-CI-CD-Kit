@@ -1,0 +1,138 @@
+# Copyright 2026 Rattle CI/CD Kit Authors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Rattle Release (S7-S9)
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: "Pinned rattle-toolchain image (ghcr.io/<org>/rattle-toolchain@sha256:...)"
+        required: true
+        type: string
+      config:
+        description: "Path to .rattle-ci.toml"
+        required: false
+        default: ".rattle-ci.toml"
+        type: string
+      runner:
+        description: "Trusted runner label (Linux x86-64 AVX2, >=16 GiB RAM)"
+        required: false
+        default: "ubuntu-latest"
+        type: string
+      publish_release:
+        description: "Publish GitHub Release assets when triggered on a tag"
+        required: false
+        default: true
+        type: boolean
+      deploy_command:
+        description: "Optional S9 deploy command run after attestation & smoke checks"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-gate:
+    name: S7 Release Gate (clean verify + antt-core + smoke)
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run clean release-check inside pinned container (no caches)
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            -w /workspace \
+            "${{ inputs.image }}" \
+            bash -euo pipefail -c '
+              rattle-ci doctor --json
+              rattle-ci -c "${1}" release-check
+              rattle-ci -c "${1}" report --no-github-summary
+            ' _ "${{ inputs.config }}"
+
+      - name: Stage release bundle
+        run: |
+          set -euo pipefail
+          mkdir -p release-dist/axioms release-dist/reports
+          cp -a .rattle-ci/stages/release_check.json release-dist/reports/
+          cp -a .rattle-ci/report/. release-dist/reports/
+          if [ -d bazel-bin ]; then
+            (cd bazel-bin && find -L . -type f \( -name '*.verdict' -o -name '*.verdict.axioms' \) -exec cp --parents -t "${GITHUB_WORKSPACE}/release-dist/axioms" {} +) || true
+            (cd bazel-bin && find -L . -maxdepth 3 -type f -executable ! -name '*.sh' ! -name '*.so' -exec cp --parents -t "${GITHUB_WORKSPACE}/release-dist" {} +) || true
+          fi
+          (cd release-dist && find . -type f ! -name 'SHA256SUMS' | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rattle-release-bundle
+          path: release-dist/
+
+  package-and-attest:
+    name: S8 SBOM, Attestation, Cosign & Release
+    needs: release-gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rattle-release-bundle
+          path: release-dist
+
+      - name: Generate SPDX SBOM of release bundle
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: release-dist
+          format: spdx-json
+          output-file: release-dist/release-sbom.spdx.json
+          upload-artifact: false
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign SHA256SUMS manifest with keyless Cosign
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes \
+            --output-signature release-dist/SHA256SUMS.sig \
+            --output-certificate release-dist/SHA256SUMS.pem \
+            release-dist/SHA256SUMS
+          cosign verify-blob \
+            --signature release-dist/SHA256SUMS.sig \
+            --certificate release-dist/SHA256SUMS.pem \
+            --certificate-identity-regexp="^https://github\.com/${GITHUB_REPOSITORY}/" \
+            --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
+            release-dist/SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "release-dist/SHA256SUMS"
+
+      - name: Publish GitHub Release
+        if: inputs.publish_release == true && startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          files: |
+            release-dist/**
+          generate_release_notes: true
+
+  deploy:
+    name: S9 Deploy Hook
+    needs: package-and-attest
+    if: inputs.deploy_command != ''
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rattle-release-bundle
+          path: release-dist
+      - name: Run consumer deploy hook
+        run: ${{ inputs.deploy_command }}

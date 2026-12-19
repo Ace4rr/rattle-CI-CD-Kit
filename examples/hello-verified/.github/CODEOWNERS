@@ -1,0 +1,5 @@
+# Protected contract, spec, and CI gate files: require security/verification owners.
+**/specs/**           @Ace4rr
+**/lemmas/**          @Ace4rr
+/rattle/axioms.baseline @Ace4rr
+/.rattle-ci.toml      @Ace4rr

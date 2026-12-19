@@ -1,0 +1,96 @@
+// Copyright 2026 Rattle CI/CD Kit Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Reference declarative Jenkinsfile for Rattle projects (S0-S7).
+// Pin RATTLE_IMAGE to an immutable @sha256:... digest in production.
+
+pipeline {
+    agent {
+        docker {
+            image 'ghcr.io/ace4rr/rattle-toolchain:latest'
+            label 'linux-x86_64-avx2'
+        }
+    }
+
+    environment {
+        RATTLE_CONFIG = '.rattle-ci.toml'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    stages {
+        stage('S0 Preflight') {
+            steps {
+                sh 'rattle-ci doctor --json'
+            }
+        }
+
+        stage('S1 Lint & S2 Fast Build') {
+            parallel {
+                stage('S1 Lint') {
+                    steps {
+                        sh 'rattle-ci -c "$RATTLE_CONFIG" lint'
+                    }
+                }
+                stage('S2 Unproved (non-gate)') {
+                    steps {
+                        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+                            sh 'rattle-ci -c "$RATTLE_CONFIG" build --unproved'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('S3 Proof Verification') {
+            steps {
+                sh '''
+                    if [ "${BRANCH_NAME:-}" != "main" ]; then
+                        export RATTLE_CACHE_READ_ONLY=1
+                    fi
+                    rattle-ci -c "$RATTLE_CONFIG" verify --checked-mode take
+                '''
+            }
+        }
+
+        stage('S4 Tests & S5 Audit') {
+            parallel {
+                stage('S4 Sandboxed Tests') {
+                    steps {
+                        sh 'rattle-ci -c "$RATTLE_CONFIG" test --checked-mode take --read-only-cache'
+                    }
+                }
+                stage('S5 Trusted-Base Audit') {
+                    steps {
+                        sh '''
+                            if [ -n "${CHANGE_TARGET:-}" ]; then
+                                rattle-ci -c "$RATTLE_CONFIG" audit --base-ref "origin/${CHANGE_TARGET}"
+                            else
+                                rattle-ci -c "$RATTLE_CONFIG" audit
+                            fi
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('S7 Release Gate') {
+            when {
+                buildingTag()
+            }
+            steps {
+                sh 'rattle-ci -c "$RATTLE_CONFIG" release-check'
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'rattle-ci -c "$RATTLE_CONFIG" report --no-github-summary || true'
+            archiveArtifacts artifacts: '.rattle-ci/report/**,.rattle-ci/stages/**,.rattle-ci/logs/**', allowEmptyArchive: true
+        }
+    }
+}

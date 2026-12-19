@@ -1,0 +1,16 @@
+// Copyright 2026 Rattle CI/CD Kit Authors
+// SPDX-License-Identifier: Apache-2.0
+
+#![total]
+
+use math::add_bounded;
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    if add_bounded(19, 23) == 42 {
+        0
+    } else {
+        1
+    }
+}

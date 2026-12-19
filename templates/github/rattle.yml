@@ -1,0 +1,21 @@
+# Copy into .github/workflows/rattle.yml in your Rattle repository.
+name: Rattle CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: Ace4rr/rattle-CI-CD-Kit/.github/workflows/rattle-verify.yml@main
+    with:
+      # Pin to immutable @sha256:... digest after publishing rattle-toolchain
+      image: ghcr.io/ace4rr/rattle-toolchain:latest
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write

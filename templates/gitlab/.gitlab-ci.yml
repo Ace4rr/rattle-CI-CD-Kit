@@ -1,0 +1,124 @@
+# Copyright 2026 Rattle CI/CD Kit Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# Reference GitLab CI pipeline for Rattle projects (S0-S7).
+# Pin RATTLE_IMAGE to an immutable @sha256:... digest in production.
+
+variables:
+  RATTLE_IMAGE: "ghcr.io/ace4rr/rattle-toolchain:latest"
+  RATTLE_CONFIG: ".rattle-ci.toml"
+
+stages:
+  - preflight
+  - lint
+  - verify
+  - test_audit
+  - report
+  - release
+
+default:
+  image: $RATTLE_IMAGE
+  tags:
+    - linux
+    - x86_64
+
+s0_doctor:
+  stage: preflight
+  script:
+    - rattle-ci doctor --json
+  artifacts:
+    when: always
+    paths:
+      - .rattle-ci/stages/doctor.json
+
+s1_lint:
+  stage: lint
+  script:
+    - rattle-ci -c "$RATTLE_CONFIG" lint
+  artifacts:
+    when: always
+    paths:
+      - .rattle-ci/stages/lint.json
+      - .rattle-ci/logs/lint.log
+
+s2_fast_build:
+  stage: lint
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - rattle-ci -c "$RATTLE_CONFIG" build --unproved
+  artifacts:
+    when: always
+    paths:
+      - .rattle-ci/stages/build_unproved.json
+      - .rattle-ci/logs/build-unproved.log
+
+s3_verify:
+  stage: verify
+  script:
+    - |
+      if [ "$CI_COMMIT_BRANCH" != "$CI_DEFAULT_BRANCH" ]; then
+        export RATTLE_CACHE_READ_ONLY=1
+      fi
+      rattle-ci -c "$RATTLE_CONFIG" verify --checked-mode take
+  artifacts:
+    when: always
+    paths:
+      - .rattle-ci/stages/verify.json
+      - .rattle-ci/logs/verify.log
+      - .rattle-ci/bep-verify.json
+      - bazel-bin/**/*.verdict.axioms
+
+s4_test:
+  stage: test_audit
+  needs: [s3_verify]
+  script:
+    - rattle-ci -c "$RATTLE_CONFIG" test --checked-mode take --read-only-cache
+  artifacts:
+    when: always
+    paths:
+      - .rattle-ci/stages/test.json
+      - .rattle-ci/logs/test.log
+
+s5_audit:
+  stage: test_audit
+  needs: [s3_verify]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+      base_ref=""
+      if [ -n "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        base_ref="origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      fi
+      rattle-ci -c "$RATTLE_CONFIG" audit ${base_ref:+--base-ref "$base_ref"}
+  artifacts:
+    when: always
+    paths:
+      - .rattle-ci/stages/audit.json
+
+s6_report:
+  stage: report
+  when: always
+  script:
+    - rattle-ci -c "$RATTLE_CONFIG" report --no-github-summary
+  artifacts:
+    when: always
+    paths:
+      - .rattle-ci/report/
+
+s7_release_check:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - rattle-ci -c "$RATTLE_CONFIG" release-check
+    - rattle-ci -c "$RATTLE_CONFIG" report --no-github-summary
+  artifacts:
+    when: always
+    paths:
+      - .rattle-ci/report/
+      - .rattle-ci/stages/release_check.json
+      - bazel-bin/**/*.verdict*

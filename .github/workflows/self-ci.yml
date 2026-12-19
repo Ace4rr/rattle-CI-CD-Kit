@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Validate versions.lock and shell scripts syntax
+      - name: Validate versions.lock, workflows, and shell scripts
         run: |
           set -euo pipefail
           source versions.lock
@@ -28,7 +28,23 @@ jobs:
           test -n "${BAZELISK_SHA256}"
           test -n "${RUSTUP_SHA256}"
           bash -n docker/smoke/verify-image.sh
+          bash -n templates/generic/rattle-ci.sh
           find infra -name '*.sh' -exec bash -n {} +
+          python3 - <<'EOF'
+          import pathlib, re, yaml
+          sha_re = re.compile(r"uses:\s*[^@\s]+@([0-9a-f]+)")
+          paths = list(sorted(pathlib.Path(".github/workflows").glob("*.yml"))) + [
+              pathlib.Path("action/action.yml"),
+              pathlib.Path("templates/github/rattle.yml"),
+              pathlib.Path("templates/gitlab/.gitlab-ci.yml"),
+          ]
+          for p in paths:
+              txt = p.read_text(encoding="utf-8")
+              yaml.safe_load(txt)
+              for m in sha_re.finditer(txt):
+                  assert len(m.group(1)) == 40, f"Bad SHA in {p}: {m.group(1)}"
+          print("All YAML files and pinned action SHAs valid.")
+          EOF
 
       - name: Run rattle-ci unit tests
         run: |
@@ -36,3 +52,5 @@ jobs:
           python3 -m unittest discover -s cli/tests -v
           PYTHONPATH=cli python3 -m rattle_ci --version
           PYTHONPATH=cli python3 -m rattle_ci doctor --help
+          PYTHONPATH=cli python3 -m rattle_ci audit --help
+          PYTHONPATH=cli python3 -m rattle_ci release-check --help

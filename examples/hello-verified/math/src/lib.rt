@@ -1,0 +1,22 @@
+// Copyright 2026 Rattle CI/CD Kit Authors
+// SPDX-License-Identifier: Apache-2.0
+
+pub fn add_bounded(a: u64, b: u64) -> u64
+    requires a_bound { a < 1000 }
+    requires b_bound { b < 1000 }
+    ensures { result ≡ specs.sum_nat a b }
+{
+    a + b
+}
+
+#[cfg(test)]
+fn check(condition: bool) {
+    if !condition {
+        abort();
+    }
+}
+
+#[test]
+fn adds_bounded_numbers() {
+    check(add_bounded(19, 23) == 42);
+}

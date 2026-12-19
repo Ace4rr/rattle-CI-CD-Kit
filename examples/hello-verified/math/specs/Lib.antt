@@ -1,0 +1,7 @@
+-- Copyright 2026 Rattle CI/CD Kit Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌
+
+abbrev pub sum_nat : ℕ → ℕ → ℕ
+sum_nat a b = a + b

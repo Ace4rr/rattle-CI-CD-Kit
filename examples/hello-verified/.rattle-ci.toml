@@ -1,0 +1,17 @@
+[project]
+targets = ["//..."]
+checked_mode = "take"
+
+[audit]
+axioms_baseline = "rattle/axioms.baseline"
+allowed_axioms = []
+review_paths = ["**/specs/**", "**/lemmas/**"]
+require_review_approval = false
+
+[release]
+critical_theorems = []
+smoke = ["./bazel-bin/hello"]
+
+[cache]
+remote = ""
+disk = "/tmp/rattle-bazel-disk-cache"

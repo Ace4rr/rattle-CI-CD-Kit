@@ -304,6 +304,24 @@ def handle_doctor(args: Any) -> int:
         expected_rattle_sha=args.expected_rattle_sha,
     )
     print(format_report(results, as_json=args.json))
+    try:
+        stages_dir = pathlib.Path.cwd() / ".rattle-ci" / "stages"
+        stages_dir.mkdir(parents=True, exist_ok=True)
+        (stages_dir / "doctor.json").write_text(
+            json.dumps(
+                {
+                    "stage": "doctor",
+                    "passed": code == EXIT_OK,
+                    "exit_code": code,
+                    "checks": [r.to_dict() for r in results],
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
     if code != EXIT_OK:
         print("rattle-ci doctor: preflight gate failed", file=sys.stderr)
     return code

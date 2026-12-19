@@ -233,7 +233,7 @@ jobs:
           output-file: rattle-toolchain.spdx.json
 
       - name: Scan image with Trivy
-        uses: aquasecurity/trivy-action@ed142fd0673e97e3eac54620cfb913e5ce36c25 # v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ steps.meta.outputs.local_tag }}
           format: sarif
@@ -344,7 +344,7 @@ jobs:
           NEW_RATTLE_BIN_SHA256: ${{ needs.build-toolchain.outputs.rattle_bin_sha256 }}
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@197560e40247a4a511e6dbcfbcabd37b03 # v8.1.4
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           commit-message: "chore: bump rattle-toolchain digest (${{ needs.build-toolchain.outputs.image_tag }})"
           title: "chore: update rattle-toolchain to ${{ needs.build-toolchain.outputs.image_tag }}"

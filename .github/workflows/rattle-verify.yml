@@ -1,0 +1,314 @@
+# Copyright 2026 Rattle CI/CD Kit Authors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Rattle Verify (S0-S6)
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: "Pinned rattle-toolchain image (ghcr.io/<org>/rattle-toolchain@sha256:...)"
+        required: true
+        type: string
+      config:
+        description: "Path to .rattle-ci.toml"
+        required: false
+        default: ".rattle-ci.toml"
+        type: string
+      runner:
+        description: "Runner label (must have Linux x86-64 AVX2, >=16 GiB RAM)"
+        required: false
+        default: "ubuntu-latest"
+        type: string
+      upload_sarif:
+        description: "Upload SARIF diagnostics to GitHub Code Scanning"
+        required: false
+        default: true
+        type: boolean
+      comment_pr:
+        description: "Post or update sticky summary comment on Pull Requests"
+        required: false
+        default: true
+        type: boolean
+      enforce_review:
+        description: "Fail audit if specs/lemmas changed without approval"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: S0 Preflight (doctor)
+    runs-on: ${{ inputs.runner }}
+    container:
+      image: ${{ inputs.image }}
+    timeout-minutes: 10
+    steps:
+      - name: Enforce pull_request security boundary
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request_target" ]; then
+            echo "ERROR: pull_request_target is forbidden by Rattle CI security policy." >&2
+            exit 2
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run rattle-ci doctor
+        run: rattle-ci doctor --json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rattle-stage-doctor
+          path: .rattle-ci/stages/doctor.json
+          if-no-files-found: ignore
+
+  lint:
+    name: S1 Lint & Format
+    needs: preflight
+    runs-on: ${{ inputs.runner }}
+    container:
+      image: ${{ inputs.image }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run rattle-ci lint
+        run: rattle-ci -c "${{ inputs.config }}" lint
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rattle-stage-lint
+          path: |
+            .rattle-ci/stages/lint.json
+            .rattle-ci/logs/lint.log
+          if-no-files-found: ignore
+
+  fast-build:
+    name: S2 Fast Build (--unproved, non-gate)
+    needs: preflight
+    if: github.event_name == 'pull_request'
+    continue-on-error: true
+    runs-on: ${{ inputs.runner }}
+    container:
+      image: ${{ inputs.image }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run unproved fast build
+        run: rattle-ci -c "${{ inputs.config }}" build --unproved
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rattle-stage-build-unproved
+          path: |
+            .rattle-ci/stages/build_unproved.json
+            .rattle-ci/logs/build-unproved.log
+          if-no-files-found: ignore
+
+  verify:
+    name: S3 Proof Verification
+    needs: [preflight, lint]
+    runs-on: ${{ inputs.runner }}
+    container:
+      image: ${{ inputs.image }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore Bazel disk cache (read-only on PR)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/rattle-bazel-disk-cache
+          key: rattle-bazel-${{ runner.os }}-${{ hashFiles('MODULE.bazel.lock', inputs.config) }}-${{ github.sha }}
+          restore-keys: |
+            rattle-bazel-${{ runner.os }}-${{ hashFiles('MODULE.bazel.lock', inputs.config) }}-
+            rattle-bazel-${{ runner.os }}-
+
+      - name: Verify proofs with Bazel
+        env:
+          RATTLE_CACHE_READ_ONLY: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && '0' || '1' }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rattle-bazel-disk-cache
+          rattle-ci -c "${{ inputs.config }}" verify --checked-mode take
+
+      - name: Save Bazel disk cache (main push only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/rattle-bazel-disk-cache
+          key: rattle-bazel-${{ runner.os }}-${{ hashFiles('MODULE.bazel.lock', inputs.config) }}-${{ github.sha }}
+
+      - name: Collect verdict axioms for audit
+        if: always()
+        run: |
+          mkdir -p .rattle-ci/axioms-out
+          if [ -d bazel-bin ]; then
+            (cd bazel-bin && find -L . -type f -name '*.verdict.axioms' -exec cp --parents -t "${GITHUB_WORKSPACE}/.rattle-ci/axioms-out" {} +) || true
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rattle-stage-verify
+          path: |
+            .rattle-ci/stages/verify.json
+            .rattle-ci/logs/verify.log
+            .rattle-ci/bep-verify.json
+            .rattle-ci/axioms-out/**
+          if-no-files-found: ignore
+
+  test:
+    name: S4 Sandboxed Tests
+    needs: verify
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore Bazel disk cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/rattle-bazel-disk-cache
+          key: rattle-bazel-${{ runner.os }}-${{ hashFiles('MODULE.bazel.lock', inputs.config) }}-${{ github.sha }}
+          restore-keys: |
+            rattle-bazel-${{ runner.os }}-${{ hashFiles('MODULE.bazel.lock', inputs.config) }}-
+
+      - name: Run Bazel tests inside --network none container
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rattle-bazel-disk-cache
+          docker run --rm --network none \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            -v "/tmp/rattle-bazel-disk-cache:/tmp/rattle-bazel-disk-cache" \
+            -w /workspace \
+            "${{ inputs.image }}" \
+            rattle-ci -c "${{ inputs.config }}" test --checked-mode take --read-only-cache
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rattle-stage-test
+          path: |
+            .rattle-ci/stages/test.json
+            .rattle-ci/logs/test.log
+            .rattle-ci/bep-test.json
+          if-no-files-found: ignore
+
+  audit:
+    name: S5 Trusted-Base Audit
+    needs: verify
+    runs-on: ${{ inputs.runner }}
+    container:
+      image: ${{ inputs.image }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rattle-stage-verify
+          path: .rattle-ci/verify-artifacts
+
+      - name: Restore axioms under bazel-bin and run audit
+        run: |
+          set -euo pipefail
+          mkdir -p bazel-bin
+          if [ -d .rattle-ci/verify-artifacts/.rattle-ci/axioms-out ]; then
+            cp -a .rattle-ci/verify-artifacts/.rattle-ci/axioms-out/. bazel-bin/ || true
+          elif [ -d .rattle-ci/verify-artifacts/axioms-out ]; then
+            cp -a .rattle-ci/verify-artifacts/axioms-out/. bazel-bin/ || true
+          fi
+          rm -rf .rattle-ci/verify-artifacts
+          flags=()
+          if [ "${{ inputs.enforce_review }}" = "true" ]; then
+            flags+=(--enforce-review)
+          fi
+          rattle-ci -c "${{ inputs.config }}" audit "${flags[@]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rattle-stage-audit
+          path: .rattle-ci/stages/audit.json
+          if-no-files-found: ignore
+
+  report:
+    name: S6 Report & PR Summary
+    needs: [preflight, lint, fast-build, verify, test, audit]
+    if: always()
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: .rattle-ci/downloaded
+          merge-multiple: true
+
+      - name: Consolidate stage results and generate reports
+        run: |
+          set -euo pipefail
+          mkdir -p .rattle-ci/stages
+          find .rattle-ci/downloaded -type f -name '*.json' -path '*/stages/*' -exec cp -t .rattle-ci/stages {} + 2>/dev/null || true
+          find .rattle-ci/downloaded -maxdepth 1 -type f -name '*.json' ! -name 'bep-*' -exec cp -t .rattle-ci/stages {} + 2>/dev/null || true
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            -w /workspace \
+            "${{ inputs.image }}" \
+            rattle-ci -c "${{ inputs.config }}" report --no-github-summary
+          cat .rattle-ci/report/summary.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload SARIF diagnostics
+        if: inputs.upload_sarif == true
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@85fbd84f16fa50e45d9220231f4d97196476e3bf # codeql-bundle-v2.27.7
+        with:
+          sarif_file: .rattle-ci/report/results.sarif
+
+      - name: Update sticky PR comment
+        if: github.event_name == 'pull_request' && inputs.comment_pr == true && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('.rattle-ci/report/summary.md', 'utf8');
+            const marker = '<!-- rattle-ci-report -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rattle-ci-report
+          path: |
+            .rattle-ci/report/
+            .rattle-ci/downloaded/
+          if-no-files-found: ignore

@@ -1,0 +1,82 @@
+# Copyright 2026 Rattle CI/CD Kit Authors
+# SPDX-License-Identifier: Apache-2.0
+
+name: "Rattle CI Stage"
+description: "Run a rattle-ci quality gate stage inside the pinned rattle-toolchain container or host"
+
+inputs:
+  stage:
+    description: "Stage to run: doctor, lint, build-unproved, verify, test, audit, report, release-check"
+    required: true
+  config:
+    description: "Path to .rattle-ci.toml"
+    required: false
+    default: ".rattle-ci.toml"
+  image:
+    description: "Pinned OCI image reference (used via docker run if rattle-ci is not already in PATH)"
+    required: false
+    default: ""
+  extra_args:
+    description: "Additional CLI arguments appended to the stage command"
+    required: false
+    default: ""
+  working_directory:
+    description: "Workspace directory"
+    required: false
+    default: "."
+
+outputs:
+  exit_code:
+    description: "Exit code returned by rattle-ci (0=ok, 1=gate failed, 2=env/config error, 3=internal error)"
+    value: ${{ steps.run.outputs.exit_code }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Execute rattle-ci stage
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      env:
+        STAGE_INPUT: ${{ inputs.stage }}
+        CONFIG_INPUT: ${{ inputs.config }}
+        IMAGE_INPUT: ${{ inputs.image }}
+        EXTRA_ARGS_INPUT: ${{ inputs.extra_args }}
+      run: |
+        set -euo pipefail
+        case "${STAGE_INPUT}" in
+          doctor) subcmd=(doctor --json) ;;
+          lint) subcmd=(-c "${CONFIG_INPUT}" lint) ;;
+          build-unproved) subcmd=(-c "${CONFIG_INPUT}" build --unproved) ;;
+          verify) subcmd=(-c "${CONFIG_INPUT}" verify) ;;
+          test) subcmd=(-c "${CONFIG_INPUT}" test) ;;
+          audit) subcmd=(-c "${CONFIG_INPUT}" audit) ;;
+          report) subcmd=(-c "${CONFIG_INPUT}" report) ;;
+          release-check) subcmd=(-c "${CONFIG_INPUT}" release-check) ;;
+          *)
+            echo "Unknown rattle-ci stage: ${STAGE_INPUT}" >&2
+            exit 2
+            ;;
+        esac
+
+        read -r -a extra <<< "${EXTRA_ARGS_INPUT}" || true
+        rc=0
+        if command -v rattle-ci >/dev/null 2>&1; then
+          rattle-ci "${subcmd[@]}" "${extra[@]}" || rc=$?
+        elif [ -n "${IMAGE_INPUT}" ]; then
+          net_flags=()
+          if [ "${STAGE_INPUT}" = "test" ]; then
+            net_flags=(--network none)
+          fi
+          docker run --rm "${net_flags[@]}" \
+            -v "${PWD}:/workspace" \
+            -w /workspace \
+            "${IMAGE_INPUT}" \
+            rattle-ci "${subcmd[@]}" "${extra[@]}" || rc=$?
+        else
+          echo "Neither rattle-ci in PATH nor inputs.image provided." >&2
+          exit 2
+        fi
+
+        echo "exit_code=${rc}" >> "${GITHUB_OUTPUT}"
+        exit "${rc}"

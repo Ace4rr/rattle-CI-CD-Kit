@@ -1,0 +1,12 @@
+this verdict is conditional: the program's MIR keeps `main`'s contract if these axioms hold
+
+axiom app::ffi::read_random, of the symbol `c_read_random`
+    requires { true }
+    ensures { length result.now ≡ 32 }
+
+Each also says that what it gives is valid at its type, and that it doesn't exit unless it is unconfined.
+No theorem covers the executable. It also trusts the backend, the link, libc and all other code in the image.
+
+this verdict is conditional: its proofs may use these axioms
+
+axiom Prim.Axiom.lem : (A : Type) → A ⊎ (A → ⊥)

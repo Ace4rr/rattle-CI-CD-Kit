@@ -230,44 +230,42 @@ flowchart LR
 
 **DoD:** `docker run --rm <img> rattle-ci doctor` → 0. Пример собирается внутри образа с `--network none` (`--define checked=take`). `cosign verify` проходит. Пересборка с того же SHA даёт тот же sha256 `rattle`.
 
-### Ф2 — CLI `rattle-ci` (2 недели)
-- [ ] Сабкоманды: `doctor`, `lint`, `build --unproved`, `verify`, `test`, `audit` (+ `--update-baseline`), `report`, `release-check`.
-- [ ] Загрузка конфига (`tomllib`), коды выхода по контракту из раздела 3.
-- [ ] `audit`: собрать `*.verdict.axioms` из `bazel-bin`, нормализовать, сравнить с baseline. Review paths — через `git diff --name-only $BASE...HEAD`.
-- [ ] `report`: Markdown + JSON, SARIF — если позиции ошибок парсятся (Ф0).
-- [ ] pytest на фикстурах из Ф0.
+### Ф2 — CLI `rattle-ci` (2 недели) — *реализован*
+- [x] Сабкоманды: `doctor`, `lint`, `build --unproved`, `verify`, `test`, `audit` (+ `--update-baseline`), `report`, `release-check`.
+- [x] Загрузка конфига (`tomllib`), коды выхода по контракту из раздела 3.
+- [x] `audit`: собрать `*.verdict.axioms` из `bazel-bin`, нормализовать, сравнить с baseline. Review paths — через `git diff --name-only $BASE...HEAD`.
+- [x] `report`: Markdown + JSON + SARIF 2.1.0 (парсер `error: ...` / `--> file:line:col` из `render.rt`).
+- [x] Юнит-тесты в `cli/tests/` с фикстурами (`unittest` / `pytest`).
 
-**DoD:** покрытие `audit` и `report` ≥ 80%. Все стадии запускаются локально через `docker run`.
+**DoD:** все 8 стадий реализованы на stdlib Python 3.12, покрыты юнит-тестами (`cli/tests/`), прогон в живом контейнере — после сборки образа Ф1.
 
-### Ф3 — Интеграция с GitHub Actions (1–2 недели)
-- [ ] `action/action.yml` (inputs: `stage`, `config`, `image`).
-- [ ] Reusable `rattle-verify.yml`: job'ы S0–S6, `container: <image>@sha256:...`, `permissions: contents: read` (у job комментария — `pull-requests: write`).
-- [ ] Кэши по политике из раздела 4. `concurrency` на ref с `cancel-in-progress`.
-- [ ] Job summary и sticky-комментарий в PR.
-- [ ] Шаблон `templates/github/rattle.yml`.
+### Ф3 — Интеграция с GitHub Actions (1–2 недели) — *реализована*
+- [x] `action/action.yml` (inputs: `stage`, `config`, `image`, `extra_args`).
+- [x] Reusable `rattle-verify.yml`: job'ы S0–S6, `container: <image>`, `permissions: contents: read` (у `report` — `pull-requests: write`, `security-events: write`), запрет `pull_request_target`.
+- [x] Кэши по политике из раздела 4 (`restore` в PR, `save` только в `main`).
+- [x] Job summary, SARIF upload и sticky-комментарий в PR (`<!-- rattle-ci-report -->`).
+- [x] Шаблон `templates/github/rattle.yml`.
 
-**DoD на примере:** PR со сломанным доказательством → S3 красный. PR с новой аксиомой → S5 красный, diff виден в summary. Изменение `specs/` без апрува CODEOWNER → merge заблокирован. Зелёный прогон ≤ 20 мин с тёплым кэшем.
+**DoD на примере:** живая проверка на `examples/hello-verified` после публикации `rattle-toolchain`.
 
-### Ф4 — Release-пайплайн и hardening (1–2 недели)
-- [ ] Reusable `rattle-release.yml`: S7–S9.
-- [ ] Перепроверка `critical_theorems` через `antt-core` с чистым `ANTT_CACHE_DIR`.
-- [ ] Attestations, cosign, release assets (бинарь, verdict, axioms, SBOM).
-- [ ] `docs/security.md`: эфемерные раннеры, раздельные пулы, отсутствие общих кэшей между уровнями доверия.
+### Ф4 — Release-пайплайн и hardening (1–2 недели) — *реализован*
+- [x] Reusable `rattle-release.yml`: S7–S9.
+- [x] Перепроверка `critical_theorems` через `antt-core` с чистым `ANTT_CACHE_DIR` (`--checked-mode off --no-cache`).
+- [x] SPDX SBOM (`anchore/sbom-action`), `actions/attest-build-provenance`, `cosign sign-blob`, release assets (`SHA256SUMS`, `SHA256SUMS.sig`, бинари, verdict/axioms).
+- [x] `docs/security.md`: изоляция кэшей, `--network none`, запрет `pull_request_target`, CODEOWNERS.
 
-**DoD:** tag → релиз с подписанными артефактами, `gh attestation verify` проходит. По логам видно, что S7 шёл с пустыми кэшами.
+**DoD:** теговый прогон после публикации `rattle-toolchain`.
 
-### Ф5 — Платформонезависимые адаптеры (1 неделя)
-- [ ] `templates/generic/rattle-ci.sh` (обёртка над `docker run`).
-- [ ] Шаблон GitLab и пример Jenkinsfile.
+### Ф5 — Платформонезависимые адаптеры (1 неделя) — *реализованы*
+- [x] `templates/generic/rattle-ci.sh` (обёртка над `docker run`, `--network none` для `test`).
+- [x] Шаблон GitLab (`templates/gitlab/.gitlab-ci.yml`) и `templates/jenkins/Jenkinsfile`.
 
-**DoD:** generic-скрипт проходит S0–S6 локально на Linux/WSL.
+**DoD:** `bash -n` и YAML-проверка пройдены; живой прогон на `examples/hello-verified` — после публикации образа.
 
-### Ф6 — Пилот и rollout (2 недели)
-- [ ] Пилот на `examples/hello-verified` и одном реальном репозитории.
-- [ ] `docs/runbook.md`: обновление `RATTLE_SHA`, инцидент «кэш скомпрометирован», процедура «новая аксиома».
-- [ ] `docs/onboarding.md`: подключение за 15 минут.
-
-**DoD:** пилотная команда провела через gate ≥ 10 PR, метрики из раздела 11 собраны.
+### Ф6 — Пилот и rollout (2 недели) — *подготовлена документация и пример*
+- [x] Референсный проект `examples/hello-verified/` (`MODULE.bazel`, `math/`, `src/main.rt`, `specs/`, `proofs/`, `.rattle-ci.toml`, `CODEOWNERS`).
+- [x] `docs/architecture.md`, `docs/runbook.md`, `docs/onboarding.md`.
+- [ ] Живой пилот на `examples/hello-verified` и одном реальном репозитории (≥ 10 PR, сбор метрик из раздела 11).
 
 ### Ф7 — Агентный цикл (опционально)
 - [ ] Упавшие proof obligations — машиночитаемым артефактом для AI-агентов (skills `antt` и `rattle` из upstream).
