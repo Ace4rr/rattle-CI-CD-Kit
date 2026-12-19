@@ -1,0 +1,9 @@
+# Recommended %UserProfile%\.wslconfig for a 16 GiB RAM Windows host
+# when C: is tight on space and D: has >=120 GB free.
+# After saving to %UserProfile%\.wslconfig, run: wsl --shutdown
+
+[wsl2]
+memory=13GB
+swap=24GB
+swapFile=D:\\wsl-swap.vhdx
+localhostForwarding=true

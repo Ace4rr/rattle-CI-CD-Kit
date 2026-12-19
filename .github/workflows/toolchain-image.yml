@@ -1,0 +1,358 @@
+# Copyright 2026 Rattle CI/CD Kit Authors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Build Toolchain Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      rattle_sha:
+        description: "Override anthropics/rattle commit SHA (leave empty to use versions.lock)"
+        required: false
+        default: ""
+        type: string
+      push_image:
+        description: "Push image to GHCR and sign with cosign"
+        required: false
+        default: true
+        type: boolean
+      recheck_backend:
+        description: "Run AnTT standalone backend proof recheck (requires >41 GiB RAM)"
+        required: false
+        default: false
+        type: boolean
+      open_pr:
+        description: "Open PR updating versions.lock with the new image digest"
+        required: false
+        default: true
+        type: boolean
+      bootstrap_slots:
+        description: "Max parallel compiler processes during bootstrap (0 = auto from host RAM)"
+        required: false
+        default: "0"
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - "versions.lock"
+      - "docker/**"
+      - ".github/workflows/toolchain-image.yml"
+  schedule:
+    # Weekly lightweight upstream check on free ubuntu-latest (never starts heavy builder automatically)
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolchain-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-upstream:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compare pinned RATTLE_SHA with upstream main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source versions.lock
+          upstream_sha=$(curl -fsSL https://api.github.com/repos/anthropics/rattle/commits/main | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+          {
+            echo "### Upstream Rattle SHA check"
+            echo "- Pinned: \`${RATTLE_SHA}\`"
+            echo "- Upstream main: \`${upstream_sha}\`"
+            if [ "${RATTLE_SHA}" = "${upstream_sha}" ]; then
+              echo "- Status: up to date"
+            else
+              echo "- Status: **new upstream commit available** — dispatch \`Build Toolchain Image\` with \`rattle_sha=${upstream_sha}\` on a \`rattle-builder\` runner."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  plan:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Decide whether toolchain rebuild is required
+        id: decide
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          changed=$(git diff --name-only HEAD~1 HEAD -- versions.lock docker .github/workflows/toolchain-image.yml)
+          if [ -z "${changed}" ]; then
+            echo "No toolchain inputs changed; skipping rebuild."
+            echo "should_build=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if grep -qvE '^versions\.lock$' <<< "${changed}"; then
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # Only versions.lock changed: skip rebuild if only digest/hash outputs from open-lock-pr changed
+          if git diff -U0 HEAD~1 HEAD -- versions.lock \
+             | grep -E '^[+-]' \
+             | grep -vE '^(---|\+\+\+)' \
+             | grep -qvE '^[+-](TOOLCHAIN_IMAGE|TOOLCHAIN_IMAGE_DIGEST|RATTLE_BIN_SHA256)='; then
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Only digest fields changed in versions.lock; skipping rebuild."
+            echo "should_build=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+  build-toolchain:
+    needs: plan
+    if: needs.plan.outputs.should_build == 'true'
+    runs-on: [self-hosted, linux, x64, rattle-builder]
+    timeout-minutes: 1080
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      rattle_sha: ${{ steps.meta.outputs.rattle_sha }}
+      image_repo: ${{ steps.meta.outputs.image_repo }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      image_digest: ${{ steps.push.outputs.digest }}
+      rattle_bin_sha256: ${{ steps.smoke.outputs.rattle_bin_sha256 }}
+      pushed: ${{ steps.push.outputs.pushed }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load versions.lock and compute build metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          source versions.lock
+
+          override_sha="${{ inputs.rattle_sha }}"
+          target_sha="${override_sha:-$RATTLE_SHA}"
+          if [[ ! "${target_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid RATTLE_SHA: ${target_sha}" >&2
+            exit 1
+          fi
+
+          owner_lower="${GITHUB_REPOSITORY_OWNER,,}"
+          image_repo="ghcr.io/${owner_lower}/rattle-toolchain"
+          image_tag="${target_sha:0:12}-${KIT_VERSION}"
+          local_tag="${image_repo}:ci-${GITHUB_RUN_ID}"
+
+          {
+            echo "kit_version=${KIT_VERSION}"
+            echo "rattle_repo=${RATTLE_REPO}"
+            echo "rattle_sha=${target_sha}"
+            echo "is_same_rattle_sha=$([ "${target_sha}" = "${RATTLE_SHA}" ] && echo true || echo false)"
+            echo "prev_bin_sha256=${RATTLE_BIN_SHA256}"
+            echo "rust_toolchain=${RUST_TOOLCHAIN}"
+            echo "rustup_version=${RUSTUP_VERSION}"
+            echo "rustup_sha256=${RUSTUP_SHA256}"
+            echo "bazel_version=${BAZEL_VERSION}"
+            echo "bazelisk_version=${BAZELISK_VERSION}"
+            echo "bazelisk_sha256=${BAZELISK_SHA256}"
+            echo "base_image=${BASE_IMAGE}"
+            echo "image_repo=${image_repo}"
+            echo "image_tag=${image_tag}"
+            echo "local_tag=${local_tag}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Preflight check on builder host
+        run: |
+          set -euo pipefail
+          PYTHONPATH=cli python3 -m rattle_ci doctor --skip-toolchain --min-ram-gib 11.5 --min-disk-gb 80
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build rattle-toolchain image (local load for smoke checks)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/toolchain.Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.local_tag }}
+          build-args: |
+            BASE_IMAGE=${{ steps.meta.outputs.base_image }}
+            KIT_VERSION=${{ steps.meta.outputs.kit_version }}
+            RATTLE_REPO=${{ steps.meta.outputs.rattle_repo }}
+            RATTLE_SHA=${{ steps.meta.outputs.rattle_sha }}
+            RUST_TOOLCHAIN=${{ steps.meta.outputs.rust_toolchain }}
+            RUSTUP_VERSION=${{ steps.meta.outputs.rustup_version }}
+            RUSTUP_SHA256=${{ steps.meta.outputs.rustup_sha256 }}
+            BAZEL_VERSION=${{ steps.meta.outputs.bazel_version }}
+            BAZELISK_VERSION=${{ steps.meta.outputs.bazelisk_version }}
+            BAZELISK_SHA256=${{ steps.meta.outputs.bazelisk_sha256 }}
+            RECHECK_BACKEND=${{ inputs.recheck_backend == true && 'true' || 'false' }}
+            BOOTSTRAP_SLOTS=${{ inputs.bootstrap_slots || '0' }}
+
+      - name: Run offline smoke tests and verify reproducibility
+        id: smoke
+        run: |
+          set -euo pipefail
+          bash docker/smoke/verify-image.sh "${{ steps.meta.outputs.local_tag }}"
+          docker run --rm --network none "${{ steps.meta.outputs.local_tag }}" cat /opt/rattle/metadata.json > metadata.json
+          actual_bin_sha=$(python3 -c 'import json; print(json.load(open("metadata.json"))["rattle_bin_sha256"])')
+          echo "rattle_bin_sha256=${actual_bin_sha}" >> "${GITHUB_OUTPUT}"
+
+          prev_sha="${{ steps.meta.outputs.prev_bin_sha256 }}"
+          same_commit="${{ steps.meta.outputs.is_same_rattle_sha }}"
+          if [ "${same_commit}" = "true" ] && [ -n "${prev_sha}" ] && [ "${actual_bin_sha}" != "${prev_sha}" ]; then
+            echo "ERROR: Reproducibility check failed! Expected rattle SHA-256 ${prev_sha}, got ${actual_bin_sha}" >&2
+            exit 1
+          fi
+
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.meta.outputs.local_tag }}
+          format: spdx-json
+          output-file: rattle-toolchain.spdx.json
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e3eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.local_tag }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Upload SBOM, Trivy scan, and metadata artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: toolchain-provenance-${{ steps.meta.outputs.image_tag }}
+          path: |
+            rattle-toolchain.spdx.json
+            trivy-results.sarif
+            metadata.json
+          retention-days: 30
+
+      - name: Log in to GHCR
+        if: ${{ inputs.push_image != false && github.event_name != 'pull_request' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image to GHCR and resolve immutable digest
+        id: push
+        if: ${{ inputs.push_image != false && github.event_name != 'pull_request' }}
+        run: |
+          set -euo pipefail
+          repo="${{ steps.meta.outputs.image_repo }}"
+          tag="${{ steps.meta.outputs.image_tag }}"
+          local_tag="${{ steps.meta.outputs.local_tag }}"
+
+          docker tag "${local_tag}" "${repo}:${tag}"
+          docker tag "${local_tag}" "${repo}:latest"
+          docker push "${repo}:${tag}"
+          docker push "${repo}:latest"
+
+          repo_digest=$(docker inspect --format='{{index .RepoDigests 0}}' "${repo}:${tag}")
+          digest="${repo_digest#*@}"
+          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Failed to resolve pushed digest from: ${repo_digest}" >&2
+            exit 1
+          fi
+
+          {
+            echo "digest=${digest}"
+            echo "pushed=true"
+          } >> "${GITHUB_OUTPUT}"
+
+          {
+            echo "### Toolchain image published"
+            echo "- Ref: \`${repo}@${digest}\`"
+            echo "- Tag: \`${repo}:${tag}\`"
+            echo "- Rattle SHA: \`${{ steps.meta.outputs.rattle_sha }}\`"
+            echo "- \`rattle\` binary SHA-256: \`${{ steps.smoke.outputs.rattle_bin_sha256 }}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Install Cosign
+        if: ${{ steps.push.outputs.pushed == 'true' }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Keyless sign and verify image digest with Cosign
+        if: ${{ steps.push.outputs.pushed == 'true' }}
+        run: |
+          set -euo pipefail
+          ref="${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }}"
+          cosign sign --yes "${ref}"
+          cosign verify \
+            --certificate-identity-regexp="^https://github\.com/${GITHUB_REPOSITORY}/" \
+            --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
+            "${ref}"
+
+  open-lock-pr:
+    needs: build-toolchain
+    if: ${{ needs.build-toolchain.outputs.pushed == 'true' && inputs.open_pr != false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Update versions.lock with new digest and rattle binary hash
+        run: |
+          set -euo pipefail
+          python3 - <<'EOF'
+          import os, pathlib, re
+
+          p = pathlib.Path("versions.lock")
+          text = p.read_text(encoding="utf-8")
+          updates = {
+              "RATTLE_SHA": os.environ["NEW_RATTLE_SHA"],
+              "TOOLCHAIN_IMAGE": os.environ["NEW_IMAGE_REPO"],
+              "TOOLCHAIN_IMAGE_DIGEST": os.environ["NEW_IMAGE_DIGEST"],
+              "RATTLE_BIN_SHA256": os.environ["NEW_RATTLE_BIN_SHA256"],
+          }
+          for k, v in updates.items():
+              text = re.sub(rf"^{k}=.*$", f"{k}={v}", text, flags=re.MULTILINE)
+          p.write_text(text, encoding="utf-8")
+          EOF
+        env:
+          NEW_RATTLE_SHA: ${{ needs.build-toolchain.outputs.rattle_sha }}
+          NEW_IMAGE_REPO: ${{ needs.build-toolchain.outputs.image_repo }}
+          NEW_IMAGE_DIGEST: ${{ needs.build-toolchain.outputs.image_digest }}
+          NEW_RATTLE_BIN_SHA256: ${{ needs.build-toolchain.outputs.rattle_bin_sha256 }}
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@197560e40247a4a511e6dbcfbcabd37b03 # v8.1.4
+        with:
+          commit-message: "chore: bump rattle-toolchain digest (${{ needs.build-toolchain.outputs.image_tag }})"
+          title: "chore: update rattle-toolchain to ${{ needs.build-toolchain.outputs.image_tag }}"
+          body: |
+            Automated update from `Build Toolchain Image`.
+
+            - Image: `${{ needs.build-toolchain.outputs.image_repo }}@${{ needs.build-toolchain.outputs.image_digest }}`
+            - Upstream `anthropics/rattle` SHA: `${{ needs.build-toolchain.outputs.rattle_sha }}`
+            - Bootstrapped `rattle` binary SHA-256: `${{ needs.build-toolchain.outputs.rattle_bin_sha256 }}`
+          branch: chore/toolchain-${{ needs.build-toolchain.outputs.image_tag }}
+          delete-branch: true

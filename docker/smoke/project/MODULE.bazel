@@ -1,0 +1,10 @@
+module(
+    name = "rattle_smoke",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "/opt/rattle/rattle",
+)

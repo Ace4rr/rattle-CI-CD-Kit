@@ -1,0 +1,38 @@
+# Copyright 2026 Rattle CI/CD Kit Authors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Self CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate versions.lock and shell scripts syntax
+        run: |
+          set -euo pipefail
+          source versions.lock
+          test -n "${KIT_VERSION}"
+          test -n "${RATTLE_SHA}"
+          test -n "${BAZELISK_SHA256}"
+          test -n "${RUSTUP_SHA256}"
+          bash -n docker/smoke/verify-image.sh
+          find infra -name '*.sh' -exec bash -n {} +
+
+      - name: Run rattle-ci unit tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s cli/tests -v
+          PYTHONPATH=cli python3 -m rattle_ci --version
+          PYTHONPATH=cli python3 -m rattle_ci doctor --help

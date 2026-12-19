@@ -1,0 +1,11 @@
+.git
+.github
+docs
+infra
+PLAN.md
+README.md
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+.venv
+venv

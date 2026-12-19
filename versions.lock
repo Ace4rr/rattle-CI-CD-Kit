@@ -1,0 +1,26 @@
+# Pinned versions and digests for Rattle CI/CD Kit (single source of truth).
+# Used by docker/toolchain.Dockerfile, .github/workflows/toolchain-image.yml, and rattle-ci.
+
+KIT_VERSION=0.1.0
+
+# Upstream anthropics/rattle (unmaintained research preview; pinned commit on main, 2026-12-17)
+RATTLE_REPO=https://github.com/anthropics/rattle.git
+RATTLE_SHA=3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+# Matches antt/rust-toolchain.toml and rattle/.bazelversion at pinned RATTLE_SHA
+RUST_TOOLCHAIN=nightly-2026-08-15
+RUSTUP_VERSION=1.29.4
+RUSTUP_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+BAZEL_VERSION=9.3.1
+
+# Bazelisk binary for linux/amd64
+BAZELISK_VERSION=v1.31.0
+BAZELISK_SHA256=37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
+
+# Base OCI image (ubuntu:24.04 multi-arch index; linux/amd64 manifest: sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a)
+BASE_IMAGE=ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+
+# Populated automatically by .github/workflows/toolchain-image.yml PR after build & push
+TOOLCHAIN_IMAGE=
+TOOLCHAIN_IMAGE_DIGEST=
+RATTLE_BIN_SHA256=
