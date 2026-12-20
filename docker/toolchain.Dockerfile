@@ -243,8 +243,9 @@ RUN cd /tmp/smoke-project \
     && bazel test \
          --repository_cache=/opt/rattle/bazel-repo-cache \
          --define checked=take \
-         //... \
-    && python3 - <<'EOF'
+         //...
+
+RUN python3 - <<'EOF'
 import concurrent.futures, hashlib, json, pathlib, urllib.request
 
 urls = {}
@@ -275,6 +276,8 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
     list(pool.map(fetch, urls.items()))
 print(f"Mirrored {len(urls)} BCR registry files into {reg_root}")
 EOF
+
+RUN cd /tmp/smoke-project \
     && bazel clean --expunge \
     && bazel shutdown \
     && rm -rf /tmp/smoke-project /root/.cache/bazel
