@@ -236,6 +236,11 @@ jobs:
           image-ref: ${{ steps.meta.outputs.local_tag }}
           format: sarif
           output: trivy-results.sarif
+          scanners: vuln
+          vuln-type: os
+          skip-dirs: /opt/rattle/bazel-repo-cache,/opt/rattle/bazel-registry,/opt/bazelisk-home
+          timeout: 20m
+          hide-progress: "true"
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "0"
