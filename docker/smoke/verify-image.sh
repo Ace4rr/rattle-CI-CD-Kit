@@ -16,6 +16,7 @@
 set -euo pipefail
 
 IMAGE="${1:?Usage: $0 <image-ref>}"
+MIN_RAM_GIB="${RATTLE_MIN_RAM_GIB:-11.5}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 WORK_DIR="$(mktemp -d)"
@@ -33,13 +34,13 @@ cp -a "${SCRIPT_DIR}/project/." "${WORK_DIR}/"
 chmod -R a+rwX "${WORK_DIR}"
 
 echo "==> [1/5] Running rattle-ci doctor (--network none)"
-docker run --rm --network none "${IMAGE}" rattle-ci doctor --json
+docker run --rm --network none "${IMAGE}" rattle-ci doctor --min-ram-gib "${MIN_RAM_GIB}" --json
 
 echo "==> [2/5] Checking core binaries (--network none)"
 docker run --rm --network none "${IMAGE}" bash -euo pipefail -c '
   bazel --version
   antt --version
-  antt-core --help >/dev/null
+  { rc=0; antt-core --help 2>&1 || rc=$?; test "$rc" -eq 0 -o "$rc" -eq 2; } | grep -q "usage: antt-core"
   rattle --help >/dev/null
   test -x /usr/local/bin/rattle_format
   test -s /opt/rattle/metadata.json

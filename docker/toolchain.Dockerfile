@@ -236,7 +236,7 @@ RUN mem_mb=$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo) \
     && bazel clean --expunge \
     && bazel shutdown
 
-# Warm repository cache for external consumer projects (outside MODULE.bazel + tests)
+# Warm repository cache + local BCR mirror for external consumer projects (outside MODULE.bazel + tests)
 # and validate that the slim /opt/rattle layout works end-to-end with --define checked=take.
 COPY docker/smoke/project /tmp/smoke-project
 RUN cd /tmp/smoke-project \
@@ -244,6 +244,37 @@ RUN cd /tmp/smoke-project \
          --repository_cache=/opt/rattle/bazel-repo-cache \
          --define checked=take \
          //... \
+    && python3 - <<'EOF'
+import concurrent.futures, hashlib, json, pathlib, urllib.request
+
+urls = {}
+for lock in (
+    pathlib.Path("/opt/rattle/rattle/MODULE.bazel.lock"),
+    pathlib.Path("/tmp/smoke-project/MODULE.bazel.lock"),
+):
+    if lock.is_file():
+        rfh = json.loads(lock.read_text(encoding="utf-8")).get("registryFileHashes", {})
+        for url, sha in rfh.items():
+            if url.startswith("https://bcr.bazel.build/") and isinstance(sha, str):
+                urls[url] = sha
+
+reg_root = pathlib.Path("/opt/rattle/bazel-registry")
+def fetch(item):
+    url, expected = item
+    rel = url.removeprefix("https://bcr.bazel.build/")
+    dest = reg_root / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(url, timeout=30) as resp:
+        data = resp.read()
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != expected:
+        raise RuntimeError(f"SHA256 mismatch for {url}: expected {expected}, got {actual}")
+    dest.write_bytes(data)
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+    list(pool.map(fetch, urls.items()))
+print(f"Mirrored {len(urls)} BCR registry files into {reg_root}")
+EOF
     && bazel clean --expunge \
     && bazel shutdown \
     && rm -rf /tmp/smoke-project /root/.cache/bazel
@@ -317,8 +348,10 @@ COPY --from=builder /usr/local/bin/rattle_format /usr/local/bin/rattle_format
 COPY --from=builder /opt/bazelisk-home /opt/bazelisk-home
 COPY --from=builder /opt/rattle /opt/rattle
 
-# Enable offline Bazel repository cache and strict sandbox defaults inside the container
+# Enable offline Bazel Central Registry mirror + repository cache and strict sandbox defaults
 RUN printf '%s\n' \
+      'common --registry=file:///opt/rattle/bazel-registry' \
+      'common --registry=https://bcr.bazel.build' \
       'common --repository_cache=/opt/rattle/bazel-repo-cache' \
       'build --incompatible_strict_action_env' \
       'build --sandbox_default_allow_network=false' \
