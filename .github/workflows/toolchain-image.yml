@@ -256,7 +256,7 @@ jobs:
           retention-days: 30
 
       - name: Log in to GHCR
-        if: ${{ inputs.push_image != false && github.event_name != 'pull_request' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.push_image == true) && github.event_name != 'pull_request' }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -265,7 +265,7 @@ jobs:
 
       - name: Push image to GHCR and resolve immutable digest
         id: push
-        if: ${{ inputs.push_image != false && github.event_name != 'pull_request' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.push_image == true) && github.event_name != 'pull_request' }}
         run: |
           set -euo pipefail
           repo="${{ steps.meta.outputs.image_repo }}"
@@ -308,13 +308,13 @@ jobs:
           ref="${{ steps.meta.outputs.image_repo }}@${{ steps.push.outputs.digest }}"
           cosign sign --yes "${ref}"
           cosign verify \
-            --certificate-identity-regexp="^https://github\.com/${GITHUB_REPOSITORY}/" \
+            --certificate-identity-regexp="(?i)^https://github\.com/${GITHUB_REPOSITORY}/" \
             --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
             "${ref}"
 
   open-lock-pr:
     needs: build-toolchain
-    if: ${{ needs.build-toolchain.outputs.pushed == 'true' && inputs.open_pr != false }}
+    if: ${{ needs.build-toolchain.outputs.pushed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.open_pr == true) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
