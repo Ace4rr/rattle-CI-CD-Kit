@@ -329,7 +329,7 @@ flowchart LR
 
 | Узел | Параметры | Роль |
 |---|---|---|
-| Локальный ПК (WSL2 / Docker Desktop) | `i7-4790` (4 ядра / 8 потоков, **AVX2**), 16 GiB RAM, диски Docker/WSL на `D:\` (>400 GB) | Сборка образа тулчейна (`infra/self-hosted/`) с авто-троттлингом: `CARGO_BUILD_JOBS=2`, `BOOTSTRAP_SLOTS=2` через `$RUN_UNDER`, `Bazel --local_cpu_resources=2` |
+| Локальный ПК (WSL2 / Docker Desktop) | `i7-4790` (4 ядра / 8 потоков, **AVX2**), 16 GiB RAM, диски Docker/WSL на `D:\` (>400 GB) | Сборка образа тулчейна (`infra/self-hosted/`) с авто-троттлингом: `CARGO_BUILD_JOBS=2`, `BOOTSTRAP_SLOTS=2` через `$RUN_UNDER`, `Bazel --local_resources=cpu=2` |
 | GitHub-hosted (`ubuntu-latest`) | 4 vCPU, 16 GiB RAM | `self-ci.yml`, `check-upstream`, `open-lock-pr`, в дальнейшем — PR-пайплайн `rattle-verify.yml` с `--define checked=take` |
 | Proxmox / Mac mini (резерв) | 8 GiB RAM, 250 GB диск, i7 4 ядра | Не используется до проверки `avx2` и выделения ≥16 GiB RAM / быстрого SSD-свопа |
 

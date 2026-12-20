@@ -17,7 +17,7 @@
    PYTHONPATH=cli python3 -m rattle_ci doctor --skip-toolchain --min-ram-gib 11.5 --min-disk-gb 80
    ```
 
-> Внутри `docker/toolchain.Dockerfile` при `MemTotal < 24 GiB` автоматически включается троттлинг параллельности (`CARGO_BUILD_JOBS=2`, `BOOTSTRAP_SLOTS=2` через `$RUN_UNDER` в `bootstrap/steps.sh`, `Bazel --local_cpu_resources=2`), чтобы укладываться в 13 GiB RAM без жёсткого свопинга по HDD. Ожидаемое время полной первой сборки на 4 ядрах — дольше, чем на 12 ядрах (ориентируйтесь на запуск на ночь).
+> Внутри `docker/toolchain.Dockerfile` при `MemTotal < 24 GiB` автоматически включается троттлинг параллельности (`CARGO_BUILD_JOBS=2`, `BOOTSTRAP_SLOTS=2` через `$RUN_UNDER` в `bootstrap/steps.sh`, `Bazel --local_resources=cpu=2`), чтобы укладываться в 13 GiB RAM без жёсткого свопинга по HDD. Ожидаемое время полной первой сборки на 4 ядрах — дольше, чем на 12 ядрах (ориентируйтесь на запуск на ночь).
 
 ## 2. Вариант А: Сборка через GitHub Actions (`toolchain-image.yml`) — рекомендуется
 

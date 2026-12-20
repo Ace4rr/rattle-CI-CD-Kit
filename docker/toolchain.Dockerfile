@@ -196,15 +196,15 @@ ARG BAZEL_RAM_MB=0
 
 # Record pre-checked proofs for logic & standard library crates (--define checked=record)
 # directly inside the slim /opt/rattle/rattle workspace so hashes match runtime 1:1.
-# On ~13-16 GiB hosts, raise Bazel's local_ram_resources floor to 14000 MB and cap CPU to 2
+# On ~13-16 GiB hosts, raise Bazel's local_resources=memory floor to 14000 MB and cap CPU to 2
 # so library/core theorem (which reserves ~10.7 GB in proofs.bzl) can schedule cleanly.
 RUN mem_mb=$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo) \
     && ram_arg="" \
     && if [ "${BAZEL_RAM_MB}" != "0" ]; then \
-         ram_arg="--local_ram_resources=${BAZEL_RAM_MB} --local_cpu_resources=2"; \
+         ram_arg="--local_resources=memory=${BAZEL_RAM_MB} --local_resources=cpu=2"; \
        elif [ "${mem_mb}" -lt 20480 ]; then \
          sched_mb=$(( mem_mb > 14000 ? mem_mb : 14000 )); \
-         ram_arg="--local_ram_resources=${sched_mb} --local_cpu_resources=2"; \
+         ram_arg="--local_resources=memory=${sched_mb} --local_resources=cpu=2"; \
        fi \
     && cd /opt/rattle/rattle \
     && bazel --host_jvm_args=-Xmx2g build \
