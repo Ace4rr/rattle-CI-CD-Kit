@@ -161,21 +161,26 @@ RUN mkdir -p /opt/rattle/bazel-repo-cache \
     && install -m 0755 bazel-bin/tools/format/cli/rattle_format /usr/local/bin/rattle_format \
     && bazel shutdown
 
-# Assemble slim /opt/rattle workspace preserving relative layout (rattle/, antt/, x86-model/)
+# Assemble slim /opt/rattle workspace preserving relative layout (rattle/, antt/, x86-model/).
+# Preserve rattle/antt/{lib,port} symlinks so antt_src.bzl resolves /opt/rattle/antt,
+# and dereference (-L) source symlinks pointing into third_party/ subtrees.
 RUN mkdir -p /opt/rattle/rattle/build/checked /opt/rattle/antt /opt/rattle/x86-model \
     && cp -a \
          /opt/rattle-src/rattle/MODULE.bazel \
          /opt/rattle-src/rattle/MODULE.bazel.lock \
          /opt/rattle-src/rattle/BUILD.bazel \
+         /opt/rattle-src/rattle/REPO.bazel \
          /opt/rattle-src/rattle/.bazelversion \
          /opt/rattle-src/rattle/.bazelrc \
          /opt/rattle-src/rattle/LICENSE \
          /opt/rattle-src/rattle/NOTICE \
+         /opt/rattle-src/rattle/antt \
+         /opt/rattle/rattle/ \
+    && cp -aL \
          /opt/rattle-src/rattle/bazel \
          /opt/rattle-src/rattle/library \
          /opt/rattle-src/rattle/logic \
          /opt/rattle-src/rattle/compiler \
-         /opt/rattle-src/rattle/antt \
          /opt/rattle/rattle/ \
     && install -m 0755 /opt/rattle-src/rattle/build/rattle /opt/rattle/rattle/build/rattle \
     && cp -a \
@@ -183,14 +188,17 @@ RUN mkdir -p /opt/rattle/rattle/build/checked /opt/rattle/antt /opt/rattle/x86-m
          /opt/rattle-src/antt/Cargo.lock \
          /opt/rattle-src/antt/LICENSE \
          /opt/rattle-src/antt/NOTICE.md \
+         /opt/rattle/antt/ \
+    && cp -aL \
          /opt/rattle-src/antt/crates \
          /opt/rattle-src/antt/kernels \
+         /opt/rattle-src/antt/lib \
+         /opt/rattle-src/antt/port \
          /opt/rattle/antt/ \
-    && cp -aL /opt/rattle-src/antt/lib /opt/rattle/antt/lib \
-    && cp -aL /opt/rattle-src/antt/port /opt/rattle/antt/port \
     && mkdir -p /opt/rattle/x86-model/x86 /opt/rattle/x86-model/x86-user \
-    && cp -a /opt/rattle-src/x86-model/x86/antt /opt/rattle/x86-model/x86/antt \
-    && cp -a /opt/rattle-src/x86-model/x86-user/antt /opt/rattle/x86-model/x86-user/antt
+    && cp -aL /opt/rattle-src/x86-model/x86/antt /opt/rattle/x86-model/x86/antt \
+    && cp -aL /opt/rattle-src/x86-model/x86-user/antt /opt/rattle/x86-model/x86-user/antt \
+    && test -z "$(find /opt/rattle -xtype l)"
 
 ARG BAZEL_RAM_MB=0
 
