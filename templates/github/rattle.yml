@@ -13,8 +13,8 @@ jobs:
   verify:
     uses: Ace4rr/rattle-CI-CD-Kit/.github/workflows/rattle-verify.yml@main
     with:
-      # Pin to immutable @sha256:... digest after publishing rattle-toolchain
-      image: ghcr.io/ace4rr/rattle-toolchain:latest
+      # Pinned immutable digest from versions.lock
+      image: ghcr.io/ace4rr/rattle-toolchain@sha256:52b42918075e3c73d243460aae3874725eeae5243adae592a2972ba54a4a5a67
     permissions:
       contents: read
       pull-requests: write
