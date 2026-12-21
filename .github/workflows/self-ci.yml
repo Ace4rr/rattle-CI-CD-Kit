@@ -34,6 +34,7 @@ jobs:
           import pathlib, re, yaml
           sha_re = re.compile(r"uses:\s*[^@\s]+@([0-9a-f]+)")
           paths = list(sorted(pathlib.Path(".github/workflows").glob("*.yml"))) + [
+              pathlib.Path("action.yml"),
               pathlib.Path("action/action.yml"),
               pathlib.Path("templates/github/rattle.yml"),
               pathlib.Path("templates/gitlab/.gitlab-ci.yml"),

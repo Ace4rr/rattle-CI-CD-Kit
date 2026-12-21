@@ -1,5 +1,7 @@
 # Rattle CI/CD Kit
 
+![Rattle CI/CD Kit](docs/assets/social-preview.png)
+
 [![Self CI](https://img.shields.io/github/actions/workflow/status/Ace4rr/rattle-CI-CD-Kit/self-ci.yml?branch=main&style=for-the-badge&label=Self%20CI)](https://github.com/Ace4rr/rattle-CI-CD-Kit/actions/workflows/self-ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/Ace4rr/rattle-CI-CD-Kit?include_prereleases&style=for-the-badge)](https://github.com/Ace4rr/rattle-CI-CD-Kit/releases)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg?style=for-the-badge)](LICENSE)
