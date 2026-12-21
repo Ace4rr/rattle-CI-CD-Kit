@@ -8,9 +8,5 @@ use math::add_bounded;
 fn main() -> u8
     ensures { result ≡ 0 }
 {
-    if add_bounded(19, 23) == 42 {
-        0
-    } else {
-        1
-    }
+    if add_bounded(19, 23) == 42 { 0 } else { 1 }
 }
