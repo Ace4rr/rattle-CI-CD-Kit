@@ -191,6 +191,8 @@ jobs:
           set -euo pipefail
           docker build \
             --platform linux/amd64 \
+            --provenance=false \
+            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
             -f docker/toolchain.Dockerfile \
             --build-arg "BASE_IMAGE=${{ steps.meta.outputs.base_image }}" \
             --build-arg "KIT_VERSION=${{ steps.meta.outputs.kit_version }}" \
