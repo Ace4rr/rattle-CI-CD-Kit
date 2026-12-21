@@ -10,7 +10,20 @@
 
 _Platform-independent CI/CD toolkit, pinned toolchain container, and formal verification quality gates for [Rattle](https://github.com/anthropics/rattle) projects._
 
-Supported Features:
+[What Is This?](#what-is-this) · [Quick Start](#quick-start-consumer-repositories) · [Stages (`S0`–`S9`)](#pipeline-stages-s0s9) · [Configuration](#configuration-rattle-citoml) · [Security](#security--trust-boundaries) · [Self-Hosting](#self-hosting--building-rattle-toolchain) · [Troubleshooting](#troubleshooting)
+
+---
+
+## What Is This?
+
+**Rattle CI/CD Kit** is a production-ready continuous integration and release-verification suite for software written in [Rattle](https://github.com/anthropics/rattle), a dependently-typed systems language verified via the **AnTT** proof assistant and **Bazel**.
+
+Bootstrapping the Rattle compiler and verifying formal standard-library proofs from scratch requires hours of compilation, x86-64 AVX2 hardware, >10 GiB memory pools, and strict trust boundaries against stale or poisoned proof caches. **Rattle CI/CD Kit** eliminates that operational overhead by delivering:
+- a reproducible, Cosign-signed OCI runtime containing pre-bootstrapped compilers (`rattle`, `antt`, `antt-core`, `rattle_format`), pre-checked proof archives (`--define checked=take`), and an offline Bazel registry mirror;
+- a zero-dependency Python 3.12 orchestrator (`rattle-ci`) that enforces formatting, proof checking, `--network none` testing, trusted-base axiom auditing (`*.verdict.axioms`), and clean cacheless release re-verification; and
+- drop-in CI/CD workflows and templates for GitHub Actions, GitLab CI, Jenkins, and generic Docker runners.
+
+### Supported Features
  * **Pinned OCI Toolchain (`rattle-toolchain`):** Multi-stage Ubuntu 24.04 x86-64 container pre-bootstrapped with `rattle`, `antt`, `antt-core`, `rattle_format`, Bazel `9.3.1`, pre-checked logic/stdlib proofs (`--define checked=take`), and an offline Bazel Central Registry + repository cache (`--network none`).
  * **Zero-Dependency Orchestrator (`rattle-ci`):** Python 3.12 stdlib-only CLI implementing stages **`S0`–`S7`** (`doctor`, `lint`, `build --unproved`, `verify`, `test`, `audit`, `report`, `release-check`) with structured JSON, Markdown, and SARIF 2.1.0 outputs.
  * **GitHub Actions Reusable Workflows & Composite Action:** Drop-in [`rattle-verify.yml`](.github/workflows/rattle-verify.yml) (`S0`–`S6`), [`rattle-release.yml`](.github/workflows/rattle-release.yml) (`S7`–`S9` with SPDX SBOM, keyless Cosign signing, and provenance attestation), and [`action/action.yml`](action/action.yml) for custom workflows.
