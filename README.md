@@ -18,7 +18,7 @@ _Platform-independent CI/CD toolkit, pinned toolchain container, and formal veri
 
 ## What Is This?
 
-**Rattle CI/CD Kit** is a production-ready continuous integration and release-verification suite for software written in [Rattle](https://github.com/anthropics/rattle), a dependently-typed systems language verified via the **AnTT** proof assistant and **Bazel**.
+**Rattle CI/CD Kit** is a production-ready continuous integration and release-verification suite for software written in [Rattle](https://github.com/anthropics/rattle) — Anthropic's Rust-like, dependently-typed systems language verified via the **AnTT** proof assistant and **Bazel**.
 
 Bootstrapping the Rattle compiler and verifying formal standard-library proofs from scratch requires hours of compilation, x86-64 AVX2 hardware, >10 GiB memory pools, and strict trust boundaries against stale or poisoned proof caches. **Rattle CI/CD Kit** eliminates that operational overhead by delivering:
 - a reproducible, Cosign-signed OCI runtime containing pre-bootstrapped compilers (`rattle`, `antt`, `antt-core`, `rattle_format`), pre-checked proof archives (`--define checked=take`), and an offline Bazel registry mirror;
@@ -31,6 +31,10 @@ Bootstrapping the Rattle compiler and verifying formal standard-library proofs f
  * **GitHub Actions Reusable Workflows & Composite Action:** Drop-in [`rattle-verify.yml`](.github/workflows/rattle-verify.yml) (`S0`–`S6`), [`rattle-release.yml`](.github/workflows/rattle-release.yml) (`S7`–`S9` with SPDX SBOM, keyless Cosign signing, and provenance attestation), and [`action/action.yml`](action/action.yml) for custom workflows.
  * **Multi-Platform Adapters:** Ready-to-use templates for **GitLab CI**, **Jenkins**, and generic **Docker / POSIX shell** runners ([`templates/`](templates)).
  * **Trusted-Base Guardrails:** Automated diffing of `*.verdict.axioms` against `rattle/axioms.baseline`, `[audit].allowed_axioms` allowlist enforcement, CODEOWNERS checks on `**/specs/**` and `**/lemmas/**`, `.unproved` artifact blocking, and strict PR/cache isolation.
+
+### When Is It Worth Using?
+* **Best fit:** Team-developed verified libraries, cryptographic primitives, and systems protocols where PRs must block unproved axioms or weakened specs automatically; multi-repo/multi-CI teams (GitHub Actions, GitLab, Jenkins) avoiding multi-hour `rattle` + `x86-model` bootstrap builds; and regulated releases requiring Cosign-signed containers, SPDX SBOMs, and SARIF reports.
+* **Overkill for:** Quick solo throwaway prototypes where local Bazel runs suffice, or non-Rattle/non-Bazel projects (though the ephemeral runner, `audit`, and Cosign/SBOM patterns can be reused as an architectural reference).
 
 ---
 
